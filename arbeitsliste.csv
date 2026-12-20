@@ -1,0 +1,7 @@
+﻿Fall;Bestellt;Geliefert;Berechnet;Preis Bestellung;Preis Rechnung;Mengeneffekt EUR;Preiseffekt EUR;Differenz netto EUR;Prüfhinweis;Prüfschritte
+F01;20;20;20;12,50;12,50;0,00;0,00;0,00;;
+F02;20;20;22;12,50;12,50;25,00;0,00;25,00;22 Stück berechnet, 20 geliefert;Weitere Lieferbelege oder eine Rechnungskorrektur anfordern.
+F03;20;18;20;12,50;12,50;25,00;0,00;25,00;20 Stück bestellt, 18 geliefert · 20 Stück berechnet, 18 geliefert;Liefertermin für die restlichen 2 Stück klären. Weitere Lieferbelege oder eine Rechnungskorrektur anfordern.
+F04;20;20;20;12,50;13,00;0,00;10,00;10,00;Preis je Stück +0,50 EUR gegenüber Bestellung;Preisänderung mit dem Einkauf abgleichen.
+F05;20;12;12;12,50;12,50;0,00;0,00;0,00;20 Stück bestellt, 12 geliefert;Liefertermin für die restlichen 8 Stück klären.
+F06;5;5;4;10,00;12,50;-10,00;10,00;0,00;4 Stück berechnet, 5 geliefert · Preis je Stück +2,50 EUR gegenüber Bestellung;Prüfen, ob eine Teilrechnung vorliegt. Preisänderung mit dem Einkauf abgleichen.

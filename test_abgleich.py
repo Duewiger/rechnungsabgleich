@@ -1,6 +1,8 @@
 """Ausführen mit python -B -m unittest -v test_abgleich."""
 
+import csv
 import io
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -21,7 +23,7 @@ def aufruf(*argumente):
 
 
 def dateitest(inhalt):
-    # Alle Testdateien außer der mitgelieferten CSV bleiben im Arbeitsspeicher.
+    # Fehlerfälle beim Lesen lassen sich ohne eigene Eingabedatei prüfen.
     with patch.object(Path, "open", return_value=io.TextIOWrapper(
         io.BytesIO(inhalt), encoding="utf-8-sig", newline=""
     )):
@@ -95,6 +97,86 @@ class AbgleichTest(unittest.TestCase):
         self.assertIn("UTF-8", aufruf("--hilfe")[1])
         self.assertEqual(aufruf("--unbekannt")[0], 2)
         self.assertEqual(aufruf("a.csv", "b.csv")[0], 2)
+
+
+class ArbeitslisteTest(unittest.TestCase):
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.ziel = Path(ordner.name) / "Prüfung 1.csv"
+        self.quelle = self.ziel.with_name("muster.csv")
+
+    def export(self, *argumente):
+        return aufruf("--csv", str(self.ziel), *argumente)
+
+    def lesen(self):
+        with self.ziel.open(encoding="utf-8-sig", newline="") as datei:
+            return list(csv.DictReader(datei, delimiter=";", strict=True))
+
+    def test_veroeffentlichte_arbeitsliste_entspricht_dem_export(self):
+        self.assertEqual(self.export()[0], 0)
+        vorlage = Path(__file__).with_name("arbeitsliste.csv")
+        self.assertEqual(vorlage.read_text(encoding="utf-8"), self.ziel.read_text(encoding="utf-8"))
+
+    def test_alle_sechs_faelle_mit_pruefschritten(self):
+        code, ausgabe, fehler = self.export()
+        self.assertEqual((code, fehler), (0, ""))
+        self.assertIn("Keine Zahlungsfreigabe", ausgabe)
+        self.assertTrue(self.ziel.read_bytes().startswith(b"\xef\xbb\xbf"))
+        daten = self.lesen()
+        self.assertEqual([x["Fall"] for x in daten], ["F01", "F02", "F03", "F04", "F05", "F06"])
+        self.assertEqual([x["Differenz netto EUR"] for x in daten],
+                         ["0,00", "25,00", "25,00", "10,00", "0,00", "0,00"])
+        self.assertEqual(daten[0]["Prüfhinweis"], "")
+        self.assertEqual(daten[0]["Prüfschritte"], "")
+        self.assertEqual(sum(bool(x["Prüfschritte"]) for x in daten), 5)
+        self.assertIn("Lieferbelege", daten[1]["Prüfschritte"])
+        self.assertIn("restlichen 2 Stück", daten[2]["Prüfschritte"])
+        self.assertIn("Preisänderung", daten[3]["Prüfschritte"])
+        self.assertIn("restlichen 8 Stück", daten[4]["Prüfschritte"])
+        fall = daten[5]
+        self.assertEqual((fall["Mengeneffekt EUR"], fall["Preiseffekt EUR"]), ("-10,00", "10,00"))
+        self.assertIn("Teilrechnung", fall["Prüfschritte"])
+        self.assertIn("Preisänderung", fall["Prüfschritte"])
+
+    def test_centgenaue_effekte_bei_eigenen_faellen(self):
+        self.quelle.write_text(KOPF + "B1;3;0;3;0,31;0,30\nB2;3;4;4;1,20;1,20\n", encoding="utf-8")
+        self.assertEqual(self.export(str(self.quelle))[0], 0)
+        a, b = self.lesen()
+        self.assertEqual([a[f] for f in ("Mengeneffekt EUR", "Preiseffekt EUR", "Differenz netto EUR")],
+                         ["0,93", "-0,03", "0,90"])
+        self.assertIn("Wareneingang", a["Prüfschritte"])
+        self.assertIn("Mehrlieferung", b["Prüfschritte"])
+
+    def test_rechenregel_auch_fuer_grosse_betraege(self):
+        for geliefert in (0, 3, 999999999):
+            for berechnet in (1, 4, 999999999):
+                p = abgleich.pruefen(["B3", "7", str(geliefert), str(berechnet),
+                                     "999999999,99", "123456789,90"])
+                self.assertEqual(p.differenz, berechnet * 12345678990 - geliefert * 99999999999)
+        self.assertEqual(abgleich.betrag(-1), "-0,01")
+
+    def test_letzte_zeile_ungueltig_kein_export(self):
+        for letzte in ("a1;2;2;2;1,00;1,00", "=A2;2;2;2;1,00;1,00", 'B4;"2;1'):
+            with self.subTest(letzte=letzte):
+                self.quelle.write_text(KOPF + MUSTER + letzte, encoding="utf-8")
+                self.assertEqual(self.export(str(self.quelle))[:2], (2, ""))
+                self.assertFalse(self.ziel.exists())
+
+    def test_vorhandene_datei_und_quelle_bleiben_unveraendert(self):
+        self.ziel.write_text(KOPF + MUSTER, encoding="utf-8")
+        original = self.ziel.read_bytes()
+        for args in ([], [str(self.ziel)]):
+            code, ausgabe, fehler = self.export(*args)
+            self.assertEqual((code, ausgabe), (2, ""))
+            self.assertIn("existiert bereits", fehler)
+            self.assertEqual(self.ziel.read_bytes(), original)
+
+    def test_falsche_aufrufe_lassen_ordner_leer(self):
+        for args in ([], [str(self.ziel.with_suffix(".txt"))],
+                     [str(self.ziel), "eins.csv", "zwei.csv"], [str(self.ziel), "--csv"]):
+            self.assertEqual(aufruf("--csv", *args)[0], 2)
+        self.assertEqual(list(self.ziel.parent.iterdir()), [])
 
 
 if __name__ == "__main__":
